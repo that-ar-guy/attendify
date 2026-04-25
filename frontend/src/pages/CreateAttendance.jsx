@@ -1,54 +1,63 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ChevronRight, ChevronLeft, Check, Save } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export default function CreateAttendance() {
   const [step, setStep] = useState(1);
   const navigate = useNavigate();
+  const [config, setConfig] = useState({ classes: [], subjects: [] });
   
   const [formData, setFormData] = useState({
     className: '',
     date: new Date().toISOString().split('T')[0],
     period: '',
     subject: '',
-    initialRoll: '16102101',
     totalStudents: 60,
     attendanceData: {} // mapping roll num to status boolean
   });
 
-  const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
+  useEffect(() => {
+    fetch('http://localhost:5000/api/config')
+      .then(r => r.json())
+      .then(d => {
+        setConfig({ classes: d.classes || [], subjects: d.subjects || [] });
+        setFormData(prev => {
+          let initialClass = '';
+          let initialStudents = 60;
+          if (d.classes && d.classes.length > 0) {
+             initialClass = `${d.classes[0].year} Year ${d.classes[0].name}`;
+             initialStudents = d.classes[0].students;
+          }
+          return {
+            ...prev,
+            className: prev.className || initialClass,
+            totalStudents: prev.className ? prev.totalStudents : initialStudents,
+            subject: prev.subject || (d.subjects && d.subjects[0]) || ''
+          };
+        });
+      })
+      .catch(console.error);
+  }, []);
 
-  const getCommonPrefix = (strings) => {
-    if (!strings || strings.length === 0) return '';
-    let prefix = String(strings[0]);
-    for (let i = 1; i < strings.length; i++) {
-      while (String(strings[i]).indexOf(prefix) !== 0) {
-        prefix = prefix.substring(0, prefix.length - 1);
-        if (prefix === '') return '';
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => {
+      const updated = { ...prev, [name]: value };
+      if (name === 'className') {
+         const matchingClass = config.classes.find(c => `${c.year} Year ${c.name}` === value);
+         if (matchingClass) {
+             updated.totalStudents = matchingClass.students;
+         }
       }
-    }
-    return prefix;
+      return updated;
+    });
   };
 
   const getRollNumbers = () => {
     let rolls = [];
-    const initialRollStr = String(formData.initialRoll);
-    const isNumeric = /^\d+$/.test(initialRollStr);
     const numStudents = parseInt(formData.totalStudents) || 1;
-    
-    if (isNumeric) {
-      const initialNum = BigInt(initialRollStr);
-      const padLen = initialRollStr.length;
-      for (let i = 0; i < numStudents; i++) {
-        rolls.push(String(initialNum + BigInt(i)).padStart(padLen, '0'));
-      }
-    } else {
-      const initialNum = parseInt(initialRollStr) || 1;
-      for (let i = 0; i < numStudents; i++) {
-         rolls.push(String(initialNum + i));
-      }
+    for (let i = 1; i <= numStudents; i++) {
+        rolls.push(String(i));
     }
     return rolls;
   };
@@ -72,14 +81,13 @@ export default function CreateAttendance() {
   };
 
   const nextStep = () => {
-    if (step === 2) {
+    if (step === 1) {
       initializeAttendance();
     }
     setStep(step + 1);
   };
 
   const submitAttendance = async () => {
-    // In a real app we'd POST to Flask here
     try {
       const res = await fetch('http://localhost:5000/api/attendance', {
         method: 'POST',
@@ -103,7 +111,6 @@ export default function CreateAttendance() {
       <div className="step-indicator">
         <div className={`step-dot ${step >= 1 ? 'active' : ''}`}></div>
         <div className={`step-dot ${step >= 2 ? 'active' : ''}`}></div>
-        <div className={`step-dot ${step >= 3 ? 'active' : ''}`}></div>
       </div>
 
       {step === 1 && (
@@ -112,7 +119,12 @@ export default function CreateAttendance() {
           <div className="grid-2" style={{ marginTop: '1.5rem' }}>
             <div className="form-group">
               <label>Class Name</label>
-              <input type="text" name="className" className="input-field" value={formData.className} onChange={handleChange} placeholder="e.g., CS 101" />
+              <select name="className" className="input-field" value={formData.className} onChange={handleChange}>
+                {config.classes.map((c, i) => {
+                  const val = `${c.year} Year ${c.name}`;
+                  return <option key={i} value={val}>{val}</option>;
+                })}
+              </select>
             </div>
             <div className="form-group">
               <label>Date</label>
@@ -124,7 +136,9 @@ export default function CreateAttendance() {
             </div>
             <div className="form-group">
               <label>Subject</label>
-              <input type="text" name="subject" className="input-field" value={formData.subject} onChange={handleChange} placeholder="e.g., Mathematics" />
+              <select name="subject" className="input-field" value={formData.subject} onChange={handleChange}>
+                {config.subjects.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
             </div>
           </div>
         </div>
@@ -132,31 +146,12 @@ export default function CreateAttendance() {
 
       {step === 2 && (
         <div className="animate-fade-in">
-          <h3>Step 2: Roll Number Configuration</h3>
-          <div className="grid-2" style={{ marginTop: '1.5rem' }}>
-            <div className="form-group">
-              <label>Initial Roll Number</label>
-              <input type="text" name="initialRoll" className="input-field" value={formData.initialRoll} onChange={handleChange} />
-            </div>
-            <div className="form-group">
-              <label>Total Students</label>
-              <input type="number" name="totalStudents" className="input-field" value={formData.totalStudents} onChange={handleChange} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {step === 3 && (
-        <div className="animate-fade-in">
-          <h3>Step 3: Mark Attendance</h3>
+          <h3>Step 2: Mark Attendance</h3>
           <p style={{ color: 'var(--text-muted)', marginBottom: '1rem', marginTop: '1rem' }}>
             Click on a roll number to toggle Present/Absent. (Green = Present, Red = Absent)
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(60px, 1fr))', gap: '0.5rem', maxHeight: '400px', overflowY: 'auto', padding: '1rem', background: 'rgba(0,0,0,0.2)', borderRadius: '8px' }}>
-            {(() => {
-              const rolls = getRollNumbers();
-              const prefix = getCommonPrefix(rolls);
-              return rolls.map(roll => (
+            {getRollNumbers().map(roll => (
                 <button
                   key={roll}
                   onClick={() => toggleAttendance(roll)}
@@ -171,10 +166,9 @@ export default function CreateAttendance() {
                     transition: 'background 0.2s'
                   }}
                 >
-                  {roll.substring(prefix.length) || roll}
+                  {roll}
                 </button>
-              ));
-            })()}
+            ))}
           </div>
           <div style={{ marginTop: '1rem', display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
              <div style={{color: 'var(--success)'}}>Present: {Object.values(formData.attendanceData).filter(v => v === true).length}</div>
@@ -190,9 +184,9 @@ export default function CreateAttendance() {
           </button>
         ) : <div></div>}
         
-        {step < 3 ? (
+        {step < 2 ? (
           <button className="btn" onClick={nextStep}>
-            Continue <ChevronRight size={20} />
+             Mark Attendance <ChevronRight size={20} />
           </button>
         ) : (
           <button className="btn" onClick={submitAttendance}>
